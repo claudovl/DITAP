@@ -18,6 +18,13 @@ public sealed class AppSettings
     /// <summary>Непрозрачность фона островка (0..1). С включённым Blur лучше 0.4–0.55.</summary>
     public double Opacity { get; set; } = 0.82;
 
+    /// <summary>Цвет стекла островка, дока и трея (HEX).</summary>
+    public string GlassColor { get; set; } = "#0E0E12";
+    /// <summary>Акцентный цвет: прогресс трека, значок уведомлений, элементы настроек (HEX).</summary>
+    public string AccentColor { get; set; } = "#3D8BFD";
+    /// <summary>Цвет полосок эквалайзера: "Artwork" — из обложки, "Accent" — акцентный.</summary>
+    public string EqualizerColor { get; set; } = "Artwork";
+
     /// <summary>Экспериментально: размытие того, что под островком (как у Apple).</summary>
     public bool Blur { get; set; } = false;
 

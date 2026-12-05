@@ -133,11 +133,29 @@ public partial class IslandWindow : Window
         return IntPtr.Zero;
     }
 
-    /// <summary>Предпросмотр прозрачности из окна настроек.</summary>
-    public void PreviewOpacity(double opacity)
+    private Color _accentColor = Theme.DefaultAccent;
+
+    /// <summary>Предпросмотр оформления из окна настроек (прозрачность и цвета).</summary>
+    public void PreviewAppearance(double opacity, Color glass, Color accent, bool eqFromAccent)
     {
-        byte alpha = (byte)Math.Clamp(opacity * 255, 30, 255);
-        IslandFill.Color = Color.FromArgb(alpha, 0x0E, 0x0E, 0x12);
+        IslandFill.Color = Theme.GlassWithAlpha(glass, opacity);
+        var text = Theme.TextFor(glass, opacity);
+        Foreground = Theme.Brush(text);
+        ProgressTrackBg.Background = Theme.Brush(text, 0x33);
+        ProgressFill.Background = Theme.Brush(accent);
+        NotifyBadge.Fill = Theme.Brush(accent);
+        _accentColor = accent;
+        _eqFromAccent = eqFromAccent;
+        UpdateEqualizerColors();
+    }
+
+    private bool _eqFromAccent;
+
+    private void UpdateEqualizerColors()
+    {
+        var brush = Theme.Brush(_eqFromAccent ? _accentColor : App.Media.State.Accent);
+        CompactEq.BarBrush = brush;
+        ExpandedEq.BarBrush = brush;
     }
 
     /// <summary>Применить настройки, которые не требуют перезапуска.</summary>
@@ -149,11 +167,9 @@ public partial class IslandWindow : Window
         _notifyTimer.Interval = TimeSpan.FromSeconds(Math.Max(2, _settings.NotificationSeconds));
     }
 
-    private void ApplyAppearance()
-    {
-        byte alpha = (byte)Math.Clamp(_settings.Opacity * 255, 30, 255);
-        IslandFill.Color = Color.FromArgb(alpha, 0x0E, 0x0E, 0x12);
-    }
+    private void ApplyAppearance() =>
+        PreviewAppearance(_settings.Opacity, Theme.Glass, Theme.Accent,
+            string.Equals(_settings.EqualizerColor, "Accent", StringComparison.OrdinalIgnoreCase));
 
     private void PositionWindow()
     {
@@ -425,10 +441,7 @@ public partial class IslandWindow : Window
             ExpandedArtGlyph.Visibility = Visibility.Visible;
         }
 
-        var accent = new SolidColorBrush(m.Accent);
-        accent.Freeze();
-        CompactEq.BarBrush = accent;
-        ExpandedEq.BarBrush = accent;
+        UpdateEqualizerColors();
         UpdateEqualizers();
 
         PlayButton.Content = m.IsPlaying ? "" : "";

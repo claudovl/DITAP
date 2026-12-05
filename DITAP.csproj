@@ -14,7 +14,7 @@
     <RootNamespace>DITAP</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <!-- Экономия памяти: фоновому приложению не нужен параллельный сборщик мусора -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>

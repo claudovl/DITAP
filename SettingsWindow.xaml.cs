@@ -34,6 +34,18 @@ public partial class SettingsWindow : Window
 
     private readonly AppSettings _s = App.Settings;
     private readonly double _originalOpacity;
+    private readonly string _originalGlass, _originalAccent, _originalEq;
+
+    private static readonly (string Name, string Hex)[] GlassPresets =
+    {
+        ("Графит", "#0E0E12"), ("Полночь", "#0B1530"), ("Баклажан", "#1E0F2E"), ("Изумруд", "#0A2A22"),
+        ("Бордо", "#2E0B12"), ("Шоколад", "#2A1A10"), ("Серебро", "#D9DCE3"), ("Белый", "#F5F5F7")
+    };
+    private static readonly (string Name, string Hex)[] AccentPresets =
+    {
+        ("Синий", "#3D8BFD"), ("Фиолетовый", "#A66CFF"), ("Розовый", "#FF5C8A"), ("Красный", "#FF453A"),
+        ("Оранжевый", "#FF9F0A"), ("Жёлтый", "#FFD60A"), ("Зелёный", "#32D74B"), ("Бирюзовый", "#40C8E0"), ("Белый", "#F2F2F7")
+    };
     private readonly DispatcherTimer _searchDebounce = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private CancellationTokenSource? _searchCts;
     private bool _suppressSearch;
@@ -49,6 +61,9 @@ public partial class SettingsWindow : Window
         InitializeComponent();
 
         _originalOpacity = _s.Opacity;
+        _originalGlass = _s.GlassColor;
+        _originalAccent = _s.AccentColor;
+        _originalEq = _s.EqualizerColor;
         _city = _s.City; _country = _s.Country; _countryCode = _s.CountryCode;
         _lat = _s.Latitude; _lon = _s.Longitude;
 
@@ -62,8 +77,11 @@ public partial class SettingsWindow : Window
         {
             if (_saved) return;
             // закрыли без сохранения — откатить предпросмотр прозрачности
-            App.Island?.PreviewOpacity(_originalOpacity);
-            App.DockWin?.PreviewOpacity(_originalOpacity);
+            // закрыли без сохранения — откатить предпросмотр
+            var glass = Theme.Parse(_originalGlass, Theme.DefaultGlass);
+            var accent = Theme.Parse(_originalAccent, Theme.DefaultAccent);
+            App.Island?.PreviewAppearance(_originalOpacity, glass, accent, _originalEq == "Accent");
+            App.DockWin?.PreviewAppearance(_originalOpacity, glass);
         };
 
         _searchDebounce.Tick += async (_, _) => { _searchDebounce.Stop(); await SearchCityAsync(); };
@@ -103,6 +121,12 @@ public partial class SettingsWindow : Window
         WeatherInterval.Value = Math.Clamp(_s.WeatherRefreshMinutes, 5, 60);
 
         OpacitySlider.Value = Math.Clamp(_s.Opacity, 0.15, 1);
+        BuildSwatches(GlassSwatches, GlassPresets, GlassHex);
+        BuildSwatches(AccentSwatches, AccentPresets, AccentHex);
+        GlassHex.Text = Theme.ToHex(Theme.Parse(_s.GlassColor, Theme.DefaultGlass));
+        AccentHex.Text = Theme.ToHex(Theme.Parse(_s.AccentColor, Theme.DefaultAccent));
+        SelectByTag(EqColorBox, _s.EqualizerColor, "Artwork");
+        ApplyAccentToThisWindow(Theme.Parse(_s.AccentColor, Theme.DefaultAccent));
         BlurToggle.IsChecked = _s.Blur;
 
         SelectByTag(LayerBox, _s.IslandLayer, "Smart");
@@ -251,11 +275,81 @@ public partial class SettingsWindow : Window
 
     // ───────────────────────── Живой предпросмотр ─────────────────────────
 
-    private void OnOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void OnOpacityChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => PreviewAll();
+
+    private void OnEqColorChanged(object sender, SelectionChangedEventArgs e) => PreviewAll();
+
+    private void OnColorHexChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateColorPreviews();
+        PreviewAll();
+    }
+
+    /// <summary>Показать текущие значения из окна на островке и доке, не сохраняя.</summary>
+    private void PreviewAll()
     {
         if (!_ready) return;
-        App.Island?.PreviewOpacity(e.NewValue);
-        App.DockWin?.PreviewOpacity(e.NewValue);
+        var glass = Theme.Parse(GlassHex.Text, Theme.DefaultGlass);
+        var accent = Theme.Parse(AccentHex.Text, Theme.DefaultAccent);
+        bool eqAccent = TagOf(EqColorBox, "Artwork") == "Accent";
+        App.Island?.PreviewAppearance(OpacitySlider.Value, glass, accent, eqAccent);
+        App.DockWin?.PreviewAppearance(OpacitySlider.Value, glass);
+        ApplyAccentToThisWindow(accent);
+    }
+
+    // ── палитры ──
+
+    private void BuildSwatches(WrapPanel panel, (string Name, string Hex)[] presets, TextBox target)
+    {
+        panel.Children.Clear();
+        foreach (var (name, hex) in presets)
+        {
+            var color = Theme.Parse(hex, Colors.Gray);
+            var swatch = new Border
+            {
+                Width = 30,
+                Height = 30,
+                CornerRadius = new CornerRadius(15),
+                Margin = new Thickness(0, 0, 8, 6),
+                Background = Theme.Brush(color),
+                BorderThickness = new Thickness(2),
+                BorderBrush = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                ToolTip = name,
+                Tag = hex
+            };
+            swatch.MouseLeftButtonUp += (_, _) => target.Text = hex;
+            panel.Children.Add(swatch);
+        }
+    }
+
+    private void UpdateColorPreviews()
+    {
+        MarkSwatches(GlassSwatches, GlassHex, GlassPreview);
+        MarkSwatches(AccentSwatches, AccentHex, AccentPreview);
+    }
+
+    private static void MarkSwatches(WrapPanel panel, TextBox box, Border preview)
+    {
+        bool ok = Theme.TryParse(box.Text, out var c);
+        preview.Background = ok ? Theme.Brush(c) : Brushes.Transparent;
+        box.BorderBrush = null;
+        string hex = ok ? Theme.ToHex(c) : "";
+        foreach (var child in panel.Children.OfType<Border>())
+            child.BorderBrush = string.Equals(child.Tag as string, hex, StringComparison.OrdinalIgnoreCase)
+                ? Brushes.White : Brushes.Transparent;
+    }
+
+    private void ApplyAccentToThisWindow(Color accent)
+    {
+        if (Resources["Accent"] is SolidColorBrush b && !b.IsFrozen) b.Color = accent;
+    }
+
+    private void OnResetColors(object sender, RoutedEventArgs e)
+    {
+        GlassHex.Text = Theme.ToHex(Theme.DefaultGlass);
+        AccentHex.Text = Theme.ToHex(Theme.DefaultAccent);
+        SelectByTag(EqColorBox, "Artwork", "Artwork");
     }
 
     // ───────────────────────── Сохранение ─────────────────────────
@@ -288,6 +382,9 @@ public partial class SettingsWindow : Window
         _s.WeatherRefreshMinutes = (int)WeatherInterval.Value;
 
         _s.Opacity = Math.Round(OpacitySlider.Value, 2);
+        _s.GlassColor = Theme.ToHex(Theme.Parse(GlassHex.Text, Theme.DefaultGlass));
+        _s.AccentColor = Theme.ToHex(Theme.Parse(AccentHex.Text, Theme.DefaultAccent));
+        _s.EqualizerColor = TagOf(EqColorBox, "Artwork");
         _s.Blur = BlurToggle.IsChecked == true;
 
         _s.IslandLayer = layer;
@@ -318,7 +415,7 @@ public partial class SettingsWindow : Window
 
         // всё остальное применяем на лету
         App.Island?.ApplyLiveSettings();
-        App.DockWin?.PreviewOpacity(_s.Opacity);
+        App.DockWin?.PreviewAppearance(_s.Opacity, Theme.Glass);
         if (intervalChanged) App.Weather.Restart();
         else if (locationChanged) _ = App.Weather.RefreshAsync();
 

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media;
@@ -44,7 +45,6 @@ public sealed class MediaService
 {
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _session;
-    private int _refreshVersion;
 
     public MediaState State { get; private set; } = MediaState.Empty;
 
@@ -57,7 +57,12 @@ public sealed class MediaService
         {
             _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
             _manager.CurrentSessionChanged += (_, _) => AttachCurrentSession();
+            // закрыли вкладку/плеер — CurrentSessionChanged приходит не всегда, а SessionsChanged — да
+            _manager.SessionsChanged += (_, _) => AttachCurrentSession();
             AttachCurrentSession();
+
+            // страховка: раз в 2 с сверяемся с системой (некоторые браузеры не шлют ни одного события)
+            _watchdog = new Timer(_ => Watchdog(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
         }
         catch (Exception ex)
         {
@@ -65,61 +70,162 @@ public sealed class MediaService
         }
     }
 
+    private Timer? _watchdog;
+    private readonly object _attachLock = new();
+
+    private void Watchdog()
+    {
+        try
+        {
+            var mgr = _manager;
+            if (mgr == null) return;
+
+            var current = mgr.GetCurrentSession();
+            bool anySession = mgr.GetSessions().Count > 0;
+
+            if (current == null || !anySession)
+            {
+                if (State.HasSession) AttachCurrentSession(); // сессии больше нет — очистить островок
+                return;
+            }
+
+            if (_session == null || current.SourceAppUserModelId != _session.SourceAppUserModelId)
+                AttachCurrentSession();          // текущим стало другое приложение
+            else
+                _ = RefreshAsync(reloadArt: false); // перечитать статус (вдруг уже закрыто/остановлено)
+        }
+        catch
+        {
+            // сессия умерла вместе с приложением/вкладкой
+            if (State.HasSession) SetEmpty();
+        }
+    }
+
+    private void SetEmpty()
+    {
+        State = MediaState.Empty;
+        _artHash = "";
+        Changed?.Invoke();
+    }
+
     private void AttachCurrentSession()
+    {
+        lock (_attachLock) AttachCurrentSessionCore();
+    }
+
+    private void AttachCurrentSessionCore()
     {
         if (_session != null)
         {
-            _session.MediaPropertiesChanged -= OnSessionChanged;
-            _session.PlaybackInfoChanged -= OnSessionChanged;
-            _session.TimelinePropertiesChanged -= OnSessionChanged;
+            _session.MediaPropertiesChanged -= OnMediaPropertiesChanged;
+            _session.PlaybackInfoChanged -= OnPlaybackChanged;
+            _session.TimelinePropertiesChanged -= OnPlaybackChanged;
         }
 
-        _session = _manager?.GetCurrentSession();
+        try { _session = _manager?.GetCurrentSession(); }
+        catch { _session = null; }
+        _artHash = "";
 
         if (_session == null)
         {
-            State = MediaState.Empty;
-            Changed?.Invoke();
+            SetEmpty();
             return;
         }
 
-        _session.MediaPropertiesChanged += OnSessionChanged;
-        _session.PlaybackInfoChanged += OnSessionChanged;
-        _session.TimelinePropertiesChanged += OnSessionChanged;
-        _ = RefreshAsync();
+        _session.MediaPropertiesChanged += OnMediaPropertiesChanged;
+        _session.PlaybackInfoChanged += OnPlaybackChanged;
+        _session.TimelinePropertiesChanged += OnPlaybackChanged;
+        RefreshWithArtRetries();
     }
 
-    private void OnSessionChanged(GlobalSystemMediaTransportControlsSession sender, object args) => _ = RefreshAsync();
+    // Название/исполнитель/обложка поменялись — перечитываем и картинку
+    private void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, object args) => RefreshWithArtRetries();
 
-    private async Task RefreshAsync()
+    // Пауза/позиция — обложку не трогаем
+    private void OnPlaybackChanged(GlobalSystemMediaTransportControlsSession sender, object args) => _ = RefreshAsync(reloadArt: false);
+
+    /// <summary>
+    /// Браузеры и многие плееры сначала присылают новое название, а обложку подгружают позже
+    /// и не всегда сообщают об этом отдельным событием. Поэтому после смены свойств
+    /// перечитываем картинку сразу и ещё дважды с задержкой.
+    /// </summary>
+    private void RefreshWithArtRetries()
+    {
+        int gen = Interlocked.Increment(ref _artGeneration);
+        _ = RefreshAsync(reloadArt: true);
+        _ = Task.Run(async () =>
+        {
+            foreach (int delay in new[] { 1200, 3500 })
+            {
+                await Task.Delay(delay);
+                if (gen != _artGeneration) return; // уже пришло новое событие — оно само всё перечитает
+                await RefreshAsync(reloadArt: true);
+            }
+        });
+    }
+
+    private int _artGeneration;
+    private string _artHash = "";
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
+
+    private async Task RefreshAsync(bool reloadArt)
     {
         var session = _session;
         if (session == null) return;
-        int version = Interlocked.Increment(ref _refreshVersion);
 
+        await _refreshLock.WaitAsync(); // обновления по очереди — без гонок между событиями
         try
         {
+            if (session != _session) return;
+
             var props = await session.TryGetMediaPropertiesAsync();
             var playback = session.GetPlaybackInfo();
             var timeline = session.GetTimelineProperties();
 
-            // Обложку перечитываем только если сменился трек
-            BitmapSource? art = State.Artwork;
-            Color accent = State.Accent;
-            bool trackChanged = props?.Title != State.Title || props?.Artist != State.Artist || !State.HasSession;
-            if (trackChanged)
+            // закрытая/остановленная сессия = ничего не играет
+            var status = playback?.PlaybackStatus;
+            if (status is GlobalSystemMediaTransportControlsSessionPlaybackStatus.Closed
+                       or GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped
+                || (status != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing
+                    && string.IsNullOrWhiteSpace(props?.Title) && string.IsNullOrWhiteSpace(props?.Artist)))
             {
-                art = await LoadThumbnailAsync(props);
-                accent = art != null ? ComputeAccent(art) : Colors.White;
+                if (State.HasSession) SetEmpty();
+                return;
             }
 
-            if (version != _refreshVersion) return; // пришло более свежее обновление
+            string title = props?.Title ?? "";
+            string artist = props?.Artist ?? "";
+            bool trackChanged = title != State.Title || artist != State.Artist || !State.HasSession;
 
-            State = new MediaState(
+            BitmapSource? art = State.Artwork;
+            Color accent = State.Accent;
+
+            if (reloadArt || trackChanged)
+            {
+                var (bmp, hash) = await LoadThumbnailAsync(props);
+                if (bmp != null)
+                {
+                    if (hash != _artHash) // та же картинка — не пересоздаём (без мерцания)
+                    {
+                        _artHash = hash;
+                        art = bmp;
+                        accent = ComputeAccent(bmp);
+                    }
+                }
+                else if (trackChanged)
+                {
+                    // у нового трека пока нет обложки — показываем заглушку, а не старую картинку
+                    _artHash = "";
+                    art = null;
+                    accent = Colors.White;
+                }
+            }
+
+            var next = new MediaState(
                 HasSession: true,
                 IsPlaying: playback?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
-                Title: props?.Title ?? "",
-                Artist: props?.Artist ?? "",
+                Title: title,
+                Artist: artist,
                 AppName: FriendlyAppName(session.SourceAppUserModelId),
                 Artwork: art,
                 Accent: accent,
@@ -127,24 +233,38 @@ public sealed class MediaService
                 Duration: timeline != null ? timeline.EndTime - timeline.StartTime : TimeSpan.Zero,
                 PositionUpdatedAt: timeline?.LastUpdatedTime ?? DateTimeOffset.Now);
 
+            if (next == State) return; // ничего не изменилось (частый случай при проверке раз в 2 с)
+            State = next;
             Changed?.Invoke();
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // объект сессии уже уничтожен (вкладку/плеер закрыли)
+            if (State.HasSession) SetEmpty();
         }
         catch (Exception ex)
         {
-            // Некоторые приложения отдают ошибки при смене трека — просто ждём следующего события
+            // Некоторые приложения отдают ошибки при смене трека — подождём следующего события/повтора
             System.Diagnostics.Debug.WriteLine($"Media refresh failed: {ex.Message}");
+        }
+        finally
+        {
+            _refreshLock.Release();
         }
     }
 
-    private static async Task<BitmapSource?> LoadThumbnailAsync(GlobalSystemMediaTransportControlsSessionMediaProperties? props)
+    private static async Task<(BitmapSource? Bitmap, string Hash)> LoadThumbnailAsync(GlobalSystemMediaTransportControlsSessionMediaProperties? props)
     {
-        if (props?.Thumbnail == null) return null;
+        if (props?.Thumbnail == null) return (null, "");
         try
         {
             using var ras = await props.Thumbnail.OpenReadAsync();
             using var stream = ras.AsStreamForRead();
             var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
+            if (ms.Length == 0) return (null, "");
+
+            string hash = Convert.ToHexString(SHA1.HashData(ms.ToArray()));
             ms.Position = 0;
 
             var bmp = new BitmapImage();
@@ -154,11 +274,11 @@ public sealed class MediaService
             bmp.StreamSource = ms;
             bmp.EndInit();
             bmp.Freeze(); // можно передавать между потоками
-            return bmp;
+            return (bmp, hash);
         }
         catch
         {
-            return null;
+            return (null, "");
         }
     }
 

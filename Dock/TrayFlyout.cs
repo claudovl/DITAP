@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using ManagedShell.Common.Helpers;
 using ManagedShell.WindowsTray;
+using DITAP.Services;
 
 namespace DITAP.Dock;
 
@@ -38,14 +39,16 @@ public sealed class TrayFlyout : Window
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.WidthAndHeight;
         FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
-        Foreground = Brushes.White;
+        var glass = Theme.Glass;
+        double flyOpacity = Math.Clamp(App.Settings.Opacity + 0.1, 0.3, 1);
+        Foreground = Theme.Brush(Theme.TextFor(glass, flyOpacity));
 
         _grid = new WrapPanel { MaxWidth = Columns * Cell };
         _empty = new TextBlock { Text = "Нет значков", Opacity = 0.5, FontSize = 12, Margin = new Thickness(12, 6, 12, 6) };
 
         var panel = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(App.Settings.Opacity * 255 + 20, 60, 255), 0x16, 0x16, 0x1A)),
+            Background = Theme.Brush(glass, (byte)(flyOpacity * 255)),
             BorderBrush = new LinearGradientBrush(Color.FromArgb(0x40, 255, 255, 255), Color.FromArgb(0x0A, 255, 255, 255), 90),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(16),

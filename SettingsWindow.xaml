@@ -494,6 +494,66 @@
                                 <CheckBox Grid.Column="1" VerticalAlignment="Center" x:Name="BlurToggle" Style="{StaticResource Toggle}" HorizontalAlignment="Right"/>
                             </Grid>
                         </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Цвет стекла" Style="{StaticResource Title}"/>
+                                        <TextBlock Text="Фон островка, дока и трея. На светлом стекле текст станет тёмным." Style="{StaticResource Hint}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border x:Name="GlassPreview" Width="34" Height="34" CornerRadius="17" BorderBrush="#40FFFFFF" BorderThickness="1" Margin="0,0,8,0"/>
+                                        <TextBox x:Name="GlassHex" Width="100" TextChanged="OnColorHexChanged"/>
+                                    </StackPanel>
+                                </Grid>
+                                <WrapPanel x:Name="GlassSwatches" Margin="0,12,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Акцентный цвет" Style="{StaticResource Title}"/>
+                                        <TextBlock Text="Прогресс трека, значок уведомлений, переключатели в настройках" Style="{StaticResource Hint}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border x:Name="AccentPreview" Width="34" Height="34" CornerRadius="17" BorderBrush="#40FFFFFF" BorderThickness="1" Margin="0,0,8,0"/>
+                                        <TextBox x:Name="AccentHex" Width="100" TextChanged="OnColorHexChanged"/>
+                                    </StackPanel>
+                                </Grid>
+                                <WrapPanel x:Name="AccentSwatches" Margin="0,12,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,24,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Цвет эквалайзера" Style="{StaticResource Title}"/>
+                                    <TextBlock Text="Полоски рядом с треком на островке" Style="{StaticResource Hint}"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1" VerticalAlignment="Center" x:Name="EqColorBox" SelectionChanged="OnEqColorChanged">
+                                    <ComboBoxItem Tag="Artwork" Content="Из обложки трека"/>
+                                    <ComboBoxItem Tag="Accent" Content="Акцентный цвет"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Button Style="{StaticResource Btn}" Content="Сбросить цвета" HorizontalAlignment="Left" Margin="0,4,0,0" Click="OnResetColors"/>
+
                     </StackPanel>
 
                     <!-- ═══ Островок ═══ -->

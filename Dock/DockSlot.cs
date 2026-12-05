@@ -137,6 +137,9 @@ public sealed class DockSlot : DockCell
         Update(item, false, force: true);
     }
 
+    /// <summary>Цвет точки «запущено» (под цвет текста дока).</summary>
+    public void SetDotBrush(Brush brush) => _dot.Background = brush;
+
     public void Update(DockItem item, bool active, bool force = false)
     {
         bool iconChanged = force || !ReferenceEquals(Item.Icon, item.Icon) || Item.Name != item.Name;

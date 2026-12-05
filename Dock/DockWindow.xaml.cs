@@ -81,8 +81,6 @@ public partial class DockWindow : Window
         _hideMode = Enum.TryParse<HideMode>(_s.DockHideMode, true, out var hm) ? hm : HideMode.Smart;
         Root.RenderTransform = _slide;
 
-        byte alpha = (byte)Math.Clamp(_s.Opacity * 255, 30, 255);
-        DockFill.Color = Color.FromArgb(alpha, 0x0E, 0x0E, 0x12);
         ItemsRow.Height = _dockH;
 
         if (_s.Blur)
@@ -93,6 +91,7 @@ public partial class DockWindow : Window
 
         ImportPinnedOnFirstRun();
         BuildFixedItems();
+        PreviewAppearance(_s.Opacity, Theme.Glass);
 
         SourceInitialized += OnSourceInitialized;
         Loaded += (_, _) =>
@@ -134,11 +133,18 @@ public partial class DockWindow : Window
         ApplyGeometry();
     }
 
-    /// <summary>Предпросмотр прозрачности из окна настроек.</summary>
-    public void PreviewOpacity(double opacity)
+    private Brush _textBrush = Brushes.White;
+    private readonly List<Border> _separators = new();
+
+    /// <summary>Предпросмотр оформления из окна настроек (прозрачность и цвет стекла).</summary>
+    public void PreviewAppearance(double opacity, Color glass)
     {
-        byte alpha = (byte)Math.Clamp(opacity * 255, 30, 255);
-        DockFill.Color = Color.FromArgb(alpha, 0x0E, 0x0E, 0x12);
+        DockFill.Color = Theme.GlassWithAlpha(glass, opacity);
+        var text = Theme.TextFor(glass, opacity);
+        _textBrush = Theme.Brush(text);
+        Foreground = _textBrush;
+        foreach (var sep in _separators) sep.Background = Theme.Brush(text, 0x38);
+        foreach (var slot in _slots.Values) slot.SetDotBrush(_textBrush);
     }
 
     // ───────────────────────── Окно ─────────────────────────
@@ -422,14 +428,19 @@ public partial class DockWindow : Window
         cell.MouseLeftButtonUp += (_, _) => click();
     }
 
-    private Border MakeSeparator() => new()
+    private Border MakeSeparator()
     {
-        Width = 1,
-        Height = _dockH * 0.55,
-        Margin = new Thickness(6, 0, 6, 0),
-        Background = new SolidColorBrush(Color.FromArgb(0x38, 255, 255, 255)),
-        VerticalAlignment = VerticalAlignment.Center
-    };
+        var sep = new Border
+        {
+            Width = 1,
+            Height = _dockH * 0.55,
+            Margin = new Thickness(6, 0, 6, 0),
+            Background = new SolidColorBrush(Color.FromArgb(0x38, 255, 255, 255)),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _separators.Add(sep);
+        return sep;
+    }
 
     private static void AnimateScale(ScaleTransform st, double to)
     {
@@ -590,6 +601,7 @@ public partial class DockWindow : Window
     private DockSlot CreateSlot(DockItem item)
     {
         var slot = new DockSlot(item, _icon, _icon * Math.Clamp(_s.DockAppIconScale, 0.5, 1.0), _dockH);
+        slot.SetDotBrush(_textBrush);
         slot.MouseEnter += (_, _) => { slot.SetHover(true); ShowLabel(slot); };
         slot.MouseLeave += (_, _) => { slot.SetHover(false); HideLabel(); };
         slot.MouseLeftButtonUp += (_, _) => OnSlotClick(slot);
