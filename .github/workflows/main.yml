@@ -1,0 +1,44 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish DITAP.exe
+        run: dotnet publish DITAP.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o dist
+
+      - name: Pack zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\DITAP.exe, README.md -DestinationPath DITAP-win-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DITAP-win-x64
+          path: |
+            dist/DITAP.exe
+            DITAP-win-x64.zip
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/DITAP.exe
+            DITAP-win-x64.zip
+          generate_release_notes: true
