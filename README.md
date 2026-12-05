@@ -15,6 +15,29 @@
 
 ---
 
+## Скриншоты
+
+![Островок и док на рабочем столе](screenshots/desktop.jpg)
+
+<table>
+  <tr>
+    <td width="50%"><img src="screenshots/player.png" alt="Развёрнутый плеер"></td>
+    <td width="50%"><img src="screenshots/notification.png" alt="Уведомление на островке"></td>
+  </tr>
+  <tr>
+    <td align="center">Наведение на островок — плеер и погода</td>
+    <td align="center">Уведомление на островке</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="screenshots/settings.png" alt="Окно настроек"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">Окно настроек</td>
+  </tr>
+</table>
+
+---
+
 ## Возможности
 
 ### Островок (сверху)
